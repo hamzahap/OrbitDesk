@@ -2,7 +2,21 @@ import { useState } from 'react';
 import type { ReactElement } from 'react';
 import type { AppSettings, ProviderStatus } from '../../../shared/schemas';
 import { api } from '../api';
+import { ProviderDiagnosticsCard } from '../components/ProviderDiagnosticsCard';
 import { StatusPill } from '../components/StatusPill';
+
+const agentProviderOptions: Array<{ value: AppSettings['plannerProvider']; label: string }> = [
+  { value: 'demo', label: 'Demo' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'claude', label: 'Claude' },
+  { value: 'gemini-api', label: 'Gemini API' }
+];
+
+const assetProviderOptions: Array<{ value: AppSettings['assetProvider']; label: string }> = [
+  { value: 'demo', label: 'Demo' },
+  { value: 'gemini-api', label: 'Gemini API' },
+  { value: 'gemini-manual', label: 'Gemini manual' }
+];
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -59,8 +73,11 @@ export function SettingsScreen({
                 setDraft({ ...draft, plannerProvider: event.target.value as AppSettings['plannerProvider'] })
               }
             >
-              <option value="demo">Demo</option>
-              <option value="claude">Claude</option>
+              {agentProviderOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -72,9 +89,11 @@ export function SettingsScreen({
                 setDraft({ ...draft, assetProvider: event.target.value as AppSettings['assetProvider'] })
               }
             >
-              <option value="demo">Demo</option>
-              <option value="gemini-api">Gemini API</option>
-              <option value="gemini-manual">Gemini manual</option>
+              {assetProviderOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -86,8 +105,11 @@ export function SettingsScreen({
                 setDraft({ ...draft, executorProvider: event.target.value as AppSettings['executorProvider'] })
               }
             >
-              <option value="demo">Demo</option>
-              <option value="codex">Codex</option>
+              {agentProviderOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -99,9 +121,11 @@ export function SettingsScreen({
                 setDraft({ ...draft, reviewerProvider: event.target.value as AppSettings['reviewerProvider'] })
               }
             >
-              <option value="demo">Demo</option>
-              <option value="claude">Claude</option>
-              <option value="codex">Codex</option>
+              {agentProviderOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -118,6 +142,14 @@ export function SettingsScreen({
             <input
               value={draft.claudeBinaryPath}
               onChange={(event) => setDraft({ ...draft, claudeBinaryPath: event.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            <span>Default text model</span>
+            <input
+              value={draft.defaultTextModel}
+              onChange={(event) => setDraft({ ...draft, defaultTextModel: event.target.value })}
             />
           </label>
 
@@ -159,6 +191,11 @@ export function SettingsScreen({
             />
           </label>
 
+          <p className="settings-note">
+            Gemini API keys are read in the Electron main process from `GOOGLE_API_KEY`,
+            `GEMINI_API_KEY`, or app-data settings. Raw keys are not shown in the renderer.
+          </p>
+
           <label className="toggle-line disabled">
             <input type="checkbox" checked={draft.kimiEnabled} disabled readOnly />
             Kimi provider placeholder
@@ -174,18 +211,15 @@ export function SettingsScreen({
           </div>
         </section>
 
-        <section className="panel">
+        <section className="provider-checks-column">
           <h2>Provider checks</h2>
-          <div className="provider-list">
+          <div className="provider-diagnostics-list">
             {providerStatuses.map((provider) => (
-              <article key={`${provider.id}-${provider.kind}`}>
-                <div>
-                  <strong>{provider.label}</strong>
-                  <small>{provider.mode ?? provider.kind}</small>
-                </div>
-                <StatusPill label={provider.available ? 'Ready' : 'Unavailable'} tone={provider.available ? 'good' : 'bad'} />
-                {provider.recoveryActions[0] ? <p>{provider.recoveryActions[0]}</p> : null}
-              </article>
+              <ProviderDiagnosticsCard
+                key={`${provider.id}-${provider.kind}`}
+                status={provider}
+                showDoctor={provider.id === 'claude'}
+              />
             ))}
           </div>
         </section>

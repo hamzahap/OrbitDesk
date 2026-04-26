@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettings,
   GitInfo,
+  ProviderCommandDiagnostic,
   ProviderStatus,
   RunEvent,
   RunRecord,
@@ -19,6 +20,7 @@ export interface OrbitDeskApi {
   getInitialState(): Promise<InitialState>;
   saveSettings(settings: AppSettings): Promise<AppSettings>;
   checkProviders(): Promise<ProviderStatus[]>;
+  runClaudeDoctor(): Promise<ProviderCommandDiagnostic>;
   pickWorkspace(): Promise<string | undefined>;
   pickImages(): Promise<string[]>;
   startRun(input: StartRunInput): Promise<RunRecord>;
@@ -36,6 +38,8 @@ const api: OrbitDeskApi = {
   getInitialState: () => ipcRenderer.invoke('app:getInitialState') as Promise<InitialState>,
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings) as Promise<AppSettings>,
   checkProviders: () => ipcRenderer.invoke('providers:check') as Promise<ProviderStatus[]>,
+  runClaudeDoctor: () =>
+    ipcRenderer.invoke('providers:claudeDoctor') as Promise<ProviderCommandDiagnostic>,
   pickWorkspace: () => ipcRenderer.invoke('dialog:pickWorkspace') as Promise<string | undefined>,
   pickImages: () => ipcRenderer.invoke('dialog:pickImages') as Promise<string[]>,
   startRun: (input) => ipcRenderer.invoke('runs:start', input) as Promise<RunRecord>,

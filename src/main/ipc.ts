@@ -1,15 +1,18 @@
 import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
 import { settingsSchema, startRunInputSchema } from '../shared/schemas';
+import type { AppSettings } from '../shared/schemas';
 import type { PersistenceService } from './services/persistence';
 import type { OrchestratorService } from './services/orchestrator';
 import type { DefaultProviderRegistry } from './providers/registry';
 import { getGitInfo } from './services/git';
+import type { ProviderHealthService } from './services/providerHealth';
 
 export interface IpcServices {
   persistence: PersistenceService;
   orchestrator: OrchestratorService;
   registry: DefaultProviderRegistry;
+  health: ProviderHealthService;
   demoWorkspacePath: string;
 }
 
@@ -20,8 +23,9 @@ export function registerIpcHandlers(window: BrowserWindow, services: IpcServices
       services.persistence.listRuns(),
       services.registry.checkAll(settings)
     ]);
+    await services.persistence.saveProviderCheckLog(providerStatuses);
     return {
-      settings,
+      settings: publicSettings(settings),
       runs,
       providerStatuses,
       demoWorkspacePath: services.demoWorkspacePath
@@ -29,13 +33,27 @@ export function registerIpcHandlers(window: BrowserWindow, services: IpcServices
   });
 
   ipcMain.handle('settings:save', async (_event, raw) => {
-    const settings = settingsSchema.parse(raw);
-    return services.persistence.saveSettings(settings);
+    const incoming = settingsSchema.parse(raw);
+    const existing = await services.persistence.getSettings();
+    const saved = await services.persistence.saveSettings({
+      ...incoming,
+      geminiApiKey: incoming.geminiApiKey || existing.geminiApiKey
+    });
+    return publicSettings(saved);
   });
 
   ipcMain.handle('providers:check', async () => {
     const settings = await services.persistence.getSettings();
-    return services.registry.checkAll(settings);
+    const statuses = await services.registry.checkAll(settings);
+    await services.persistence.saveProviderCheckLog(statuses);
+    return statuses;
+  });
+
+  ipcMain.handle('providers:claudeDoctor', async () => {
+    const settings = await services.persistence.getSettings();
+    const result = await services.health.runClaudeDoctor(settings);
+    await services.persistence.saveProviderDoctorLog(result);
+    return result;
   });
 
   ipcMain.handle('dialog:pickWorkspace', async () => {
@@ -93,5 +111,12 @@ export function registerIpcHandlers(window: BrowserWindow, services: IpcServices
 
   ipcMain.handle('clipboard:writeText', (_event, raw) => {
     clipboard.writeText(z.string().parse(raw));
+  });
+}
+
+function publicSettings(settings: AppSettings): AppSettings {
+  return settingsSchema.parse({
+    ...settings,
+    geminiApiKey: undefined
   });
 }

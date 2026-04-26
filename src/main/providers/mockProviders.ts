@@ -31,6 +31,7 @@ const demoStatus = (
   id,
   label,
   kind,
+  state: 'authenticated',
   installed: true,
   authenticated: true,
   available: true,

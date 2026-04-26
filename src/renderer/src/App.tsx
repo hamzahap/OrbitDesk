@@ -149,6 +149,7 @@ export function App(): ReactElement {
             demoWorkspacePath={demoWorkspacePath}
             onRunStarted={handleRunStarted}
             onOpenRun={handleOpenRun}
+            onSettingsSaved={handleSettingsSaved}
           />
         ) : null}
         {view === 'run' ? <RunDetails run={selectedRun} onBack={() => setView('main')} /> : null}

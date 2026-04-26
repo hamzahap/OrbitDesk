@@ -1,28 +1,76 @@
 import { z } from 'zod';
 
+export const providerHealthStateSchema = z.enum([
+  'installed',
+  'authenticated',
+  'ready_manual',
+  'missing',
+  'misconfigured'
+]);
+
+export type ProviderHealthState = z.infer<typeof providerHealthStateSchema>;
+
+export const providerCommandDiagnosticSchema = z.object({
+  command: z.string(),
+  args: z.array(z.string()).default([]),
+  attemptedCommand: z.string(),
+  ok: z.boolean(),
+  exitCode: z.number().nullable(),
+  stdout: z.string().default(''),
+  stderr: z.string().default('')
+});
+
+export type ProviderCommandDiagnostic = z.infer<typeof providerCommandDiagnosticSchema>;
+
+export const providerDiagnosticsSchema = z.object({
+  checkedAt: z.string(),
+  resolvedExecutablePath: z.string().optional(),
+  resolvedPathSource: z.string().default('not-found'),
+  pathValue: z.string().optional(),
+  environmentSource: z.string().default('process'),
+  versionCheck: providerCommandDiagnosticSchema.optional(),
+  authCheck: providerCommandDiagnosticSchema.optional(),
+  doctorCheck: providerCommandDiagnosticSchema.optional(),
+  keySource: z.string().optional(),
+  warnings: z.array(z.string()).default([]),
+  hint: z.string().optional()
+});
+
+export type ProviderDiagnostics = z.infer<typeof providerDiagnosticsSchema>;
+
 export const providerStatusSchema = z.object({
   id: z.string(),
   label: z.string(),
   kind: z.enum(['planner', 'asset', 'executor', 'reviewer', 'utility']),
+  state: providerHealthStateSchema.default('missing'),
   installed: z.boolean(),
   authenticated: z.boolean(),
   available: z.boolean(),
   version: z.string().optional(),
   mode: z.string().optional(),
+  diagnostics: providerDiagnosticsSchema.optional(),
   recoveryActions: z.array(z.string()).default([])
 });
 
 export type ProviderStatus = z.infer<typeof providerStatusSchema>;
 
+export const agentProviderIdSchema = z.enum(['demo', 'codex', 'claude', 'gemini-api']);
+export type AgentProviderId = z.infer<typeof agentProviderIdSchema>;
+
+export const assetProviderIdSchema = z.enum(['demo', 'gemini-api', 'gemini-manual']);
+export type AssetProviderId = z.infer<typeof assetProviderIdSchema>;
+
 export const settingsSchema = z.object({
   hasCompletedSetup: z.boolean().default(false),
   demoMode: z.boolean().default(true),
-  plannerProvider: z.enum(['demo', 'claude']).default('demo'),
-  assetProvider: z.enum(['demo', 'gemini-api', 'gemini-manual']).default('demo'),
-  executorProvider: z.enum(['demo', 'codex']).default('demo'),
-  reviewerProvider: z.enum(['demo', 'claude', 'codex']).default('demo'),
+  plannerProvider: agentProviderIdSchema.default('demo'),
+  assetProvider: assetProviderIdSchema.default('demo'),
+  executorProvider: agentProviderIdSchema.default('demo'),
+  reviewerProvider: agentProviderIdSchema.default('demo'),
   codexBinaryPath: z.string().min(1).default('codex'),
   claudeBinaryPath: z.string().min(1).default('claude'),
+  geminiApiKey: z.string().optional(),
+  defaultTextModel: z.string().min(1).default('gemini-2.5-flash'),
   defaultImageModel: z.string().min(1).default('gemini-3.1-flash-image-preview'),
   defaultVideoModel: z.string().min(1).default('veo-3.1-generate-preview'),
   sandboxMode: z.enum(['workspace-write', 'read-only']).default('workspace-write'),

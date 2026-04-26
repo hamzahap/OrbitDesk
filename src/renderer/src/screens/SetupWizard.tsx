@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { AppSettings, ProviderStatus } from '../../../shared/schemas';
-import { StatusPill } from '../components/StatusPill';
+import { ProviderDiagnosticsCard } from '../components/ProviderDiagnosticsCard';
 import { api } from '../api';
 
 interface SetupWizardProps {
@@ -18,8 +18,9 @@ export function SetupWizard({
 }: SetupWizardProps): ReactElement {
   const codex = providerStatuses.find((provider) => provider.id === 'codex' && provider.kind === 'executor');
   const claude = providerStatuses.find((provider) => provider.id === 'claude' && provider.kind === 'planner');
-  const geminiApi = providerStatuses.find((provider) => provider.id === 'gemini-api');
+  const geminiApi = providerStatuses.find((provider) => provider.id === 'gemini-api' && provider.kind === 'asset');
   const geminiManual = providerStatuses.find((provider) => provider.id === 'gemini-manual');
+  const gemini = settings.assetProvider === 'gemini-api' ? geminiApi : geminiManual;
 
   const refresh = async (): Promise<void> => {
     onProvidersChanged(await api.checkProviders());
@@ -72,15 +73,15 @@ export function SetupWizard({
       </section>
 
       <section className="setup-grid">
-        <ProviderCheck title="Codex executor" status={codex} />
-        <ProviderCheck title="Claude planner/reviewer" status={claude} />
-        <ProviderCheck
+        <ProviderDiagnosticsCard title="Codex CLI roles" status={codex} />
+        <ProviderDiagnosticsCard title="Claude CLI roles" status={claude} showDoctor />
+        <ProviderDiagnosticsCard
           title="Gemini assets"
-          status={geminiApi?.available ? geminiApi : geminiManual}
+          status={gemini ?? (geminiApi?.available ? geminiApi : geminiManual)}
           detail={
             geminiApi?.available
               ? 'API mode will keep the key in the main process.'
-              : 'Manual mode is available without API credentials.'
+              : `Current mode: ${settings.assetProvider === 'gemini-api' ? 'api' : 'manual'}. Manual mode is ready without API credentials.`
           }
         />
       </section>
@@ -97,42 +98,5 @@ export function SetupWizard({
         </button>
       </div>
     </main>
-  );
-}
-
-function ProviderCheck({
-  title,
-  status,
-  detail
-}: {
-  title: string;
-  status?: ProviderStatus;
-  detail?: string;
-}): ReactElement {
-  const tone = status?.available ? 'good' : 'bad';
-  return (
-    <article className="panel provider-check">
-      <div className="row between">
-        <h2>{title}</h2>
-        <StatusPill label={status?.available ? 'Ready' : 'Needs setup'} tone={tone} />
-      </div>
-      <dl className="check-list">
-        <div>
-          <dt>Installed</dt>
-          <dd>{status?.installed ? 'Yes' : 'No'}</dd>
-        </div>
-        <div>
-          <dt>Authenticated</dt>
-          <dd>{status?.authenticated ? 'Yes' : 'No'}</dd>
-        </div>
-        {status?.version ? (
-          <div>
-            <dt>Version</dt>
-            <dd>{status.version}</dd>
-          </div>
-        ) : null}
-      </dl>
-      <p className="muted">{detail ?? status?.recoveryActions[0] ?? 'No action required.'}</p>
-    </article>
   );
 }

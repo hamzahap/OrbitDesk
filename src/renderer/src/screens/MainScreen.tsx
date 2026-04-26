@@ -6,12 +6,26 @@ import { EmptyState } from '../components/EmptyState';
 import { StatusPill } from '../components/StatusPill';
 import { fileName, formatDate, statusTone } from '../utils';
 
+const agentProviderOptions: Array<{ value: AppSettings['plannerProvider']; label: string }> = [
+  { value: 'demo', label: 'Demo' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'claude', label: 'Claude' },
+  { value: 'gemini-api', label: 'Gemini API' }
+];
+
+const assetProviderOptions: Array<{ value: AppSettings['assetProvider']; label: string }> = [
+  { value: 'demo', label: 'Demo' },
+  { value: 'gemini-api', label: 'Gemini API' },
+  { value: 'gemini-manual', label: 'Gemini manual' }
+];
+
 interface MainScreenProps {
   settings: AppSettings;
   runs: RunRecord[];
   demoWorkspacePath: string;
   onRunStarted(run: RunRecord): void;
   onOpenRun(run: RunRecord): void;
+  onSettingsSaved(settings: AppSettings): void;
 }
 
 export function MainScreen({
@@ -19,7 +33,8 @@ export function MainScreen({
   runs,
   demoWorkspacePath,
   onRunStarted,
-  onOpenRun
+  onOpenRun,
+  onSettingsSaved
 }: MainScreenProps): ReactElement {
   const lastWorkspace = runs.find((run) => run.workspacePath)?.workspacePath;
   const [workspacePath, setWorkspacePath] = useState(lastWorkspace ?? demoWorkspacePath);
@@ -32,6 +47,7 @@ export function MainScreen({
   const [options, setOptions] = useState({ planOnly: false, autoAssets: true, autoReview: true });
   const [gitInfo, setGitInfo] = useState<GitInfo | undefined>();
   const [isStarting, setIsStarting] = useState(false);
+  const [pipelineSaving, setPipelineSaving] = useState(false);
 
   useEffect(() => {
     if (!workspacePath) {
@@ -61,6 +77,21 @@ export function MainScreen({
   const attachImages = async (): Promise<void> => {
     const selected = await api.pickImages();
     setImagePaths((current) => [...new Set([...current, ...selected])]);
+  };
+
+  const savePipelineSetting = async <Key extends keyof Pick<
+    AppSettings,
+    'plannerProvider' | 'assetProvider' | 'executorProvider' | 'reviewerProvider'
+  >>(
+    key: Key,
+    value: AppSettings[Key]
+  ): Promise<void> => {
+    setPipelineSaving(true);
+    try {
+      onSettingsSaved(await api.saveSettings({ ...settings, [key]: value }));
+    } finally {
+      setPipelineSaving(false);
+    }
   };
 
   const startRun = async (): Promise<void> => {
@@ -120,11 +151,49 @@ export function MainScreen({
               value={task}
               onChange={(event) => setTask(event.target.value)}
               placeholder="Describe the repo change or analysis you want."
-              rows={7}
+              rows={5}
             />
           </label>
 
-          <div className="toggle-row">
+          <section className="pipeline-board" aria-label="Pipeline routing">
+            <div className="pipeline-board-header">
+              <div>
+                <strong>Pipeline routing</strong>
+                <small>
+                  Choose the provider for each phase. Media assets require Gemini API or manual mode.
+                </small>
+              </div>
+              {pipelineSaving ? <StatusPill label="Saving" tone="warn" /> : null}
+            </div>
+            <div className="pipeline-steps">
+              <PipelineSelect
+                label="Plan"
+                value={settings.plannerProvider}
+                options={agentProviderOptions}
+                onChange={(value) => void savePipelineSetting('plannerProvider', value)}
+              />
+              <PipelineSelect
+                label="Assets"
+                value={settings.assetProvider}
+                options={assetProviderOptions}
+                onChange={(value) => void savePipelineSetting('assetProvider', value)}
+              />
+              <PipelineSelect
+                label="Execute"
+                value={settings.executorProvider}
+                options={agentProviderOptions}
+                onChange={(value) => void savePipelineSetting('executorProvider', value)}
+              />
+              <PipelineSelect
+                label="Review"
+                value={settings.reviewerProvider}
+                options={agentProviderOptions}
+                onChange={(value) => void savePipelineSetting('reviewerProvider', value)}
+              />
+            </div>
+          </section>
+
+          <div className="toggle-row option-toggles">
             <label>
               <input
                 type="checkbox"
@@ -214,7 +283,7 @@ export function MainScreen({
                 <button key={run.id} type="button" onClick={() => onOpenRun(run)}>
                   <span>{run.task}</span>
                   <small>
-                    {formatDate(run.createdAt)} · {run.status}
+                    {formatDate(run.createdAt)} - {run.status}
                   </small>
                   <StatusPill label={run.status} tone={statusTone(run.status)} />
                 </button>
@@ -226,5 +295,30 @@ export function MainScreen({
         </section>
       </aside>
     </div>
+  );
+}
+
+function PipelineSelect<Value extends string>({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string;
+  value: Value;
+  options: Array<{ value: Value; label: string }>;
+  onChange(value: Value): void;
+}): ReactElement {
+  return (
+    <label className="pipeline-step">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value as Value)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

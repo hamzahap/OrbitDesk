@@ -1,5 +1,5 @@
-import { codexResultSchema, reviewResultSchema } from '../../shared/schemas';
-import type { CodexResult, ReviewResult } from '../../shared/schemas';
+import { codexResultSchema, plannerOutputSchema, reviewResultSchema } from '../../shared/schemas';
+import type { CodexResult, PlannerOutput, ReviewResult } from '../../shared/schemas';
 import { parseJsonFromText } from './jsonExtraction';
 
 export interface ParsedCodexEvent {
@@ -74,6 +74,18 @@ export function normalizeCodexResult(events: ParsedCodexEvent[], fallback: strin
     risks: ['Codex output did not match the expected result schema.'],
     next_steps: []
   });
+}
+
+export function normalizeCodexPlan(events: ParsedCodexEvent[], fallback: string): PlannerOutput {
+  for (const event of [...events].reverse()) {
+    const candidate = extractResultCandidate(event.payload);
+    const parsed = plannerOutputSchema.safeParse(candidate);
+    if (parsed.success) {
+      return parsed.data;
+    }
+  }
+
+  return plannerOutputSchema.parse(parseJsonFromText(fallback));
 }
 
 export function normalizeCodexReview(events: ParsedCodexEvent[], fallback: string): ReviewResult {

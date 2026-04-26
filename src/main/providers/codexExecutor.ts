@@ -1,32 +1,108 @@
 import type {
   AppSettings,
   CodexResult,
+  PlannerOutput,
   ProviderStatus,
   ReviewResult
 } from '../../shared/schemas';
 import type {
   ExecutorInput,
   ExecutorProvider,
+  PlannerInput,
+  PlannerProvider,
   ProviderContext,
   ReviewerInput,
   ReviewerProvider
 } from './types';
 import { ProviderRunError } from './types';
-import { runCommand, runStreamingCommand } from '../utils/process';
+import { runStreamingCommand } from '../utils/process';
 import {
   parseCodexNdjsonLine,
+  normalizeCodexPlan,
   normalizeCodexResult,
   normalizeCodexReview,
   type ParsedCodexEvent
 } from './codexParser';
-import { codexResultJsonSchema, reviewJsonSchema, writeTempJsonSchema } from './jsonSchemas';
+import {
+  codexResultJsonSchema,
+  plannerJsonSchema,
+  reviewJsonSchema,
+  writeTempJsonSchema
+} from './jsonSchemas';
+import { ProviderHealthService } from '../services/providerHealth';
+
+export class CodexPlannerProvider implements PlannerProvider {
+  readonly id = 'codex';
+  readonly label = 'Codex planner';
+
+  async check(settings: AppSettings): Promise<ProviderStatus> {
+    return new ProviderHealthService().checkCodex(settings, 'planner', this.label);
+  }
+
+  async plan(input: PlannerInput, context: ProviderContext): Promise<PlannerOutput> {
+    const schemaPath = await writeTempJsonSchema('codex-plan', plannerJsonSchema);
+    const events: ParsedCodexEvent[] = [];
+    const prompt = [
+      'Plan this local repository task for Orbit Desk.',
+      'Do not edit files.',
+      'Return final output as JSON matching the schema exactly.',
+      '',
+      `Workspace: ${input.workspacePath}`,
+      `Reference images: ${input.imagePaths.length ? input.imagePaths.join(', ') : 'none'}`,
+      '',
+      `Task:\n${input.task}`
+    ].join('\n');
+    const health = new ProviderHealthService();
+    const resolved = await health.resolveCommand(context.settings.codexBinaryPath);
+
+    const result = await runStreamingCommand(
+      resolved.command,
+      [
+        'exec',
+        '--json',
+        '--output-schema',
+        schemaPath,
+        '--ask-for-approval',
+        'never',
+        '--sandbox',
+        'read-only',
+        prompt
+      ],
+      { cwd: input.workspacePath, env: resolved.env },
+      {
+        onStdoutLine: (line) => {
+          const parsed = parseCodexNdjsonLine(line);
+          if (!parsed) {
+            return;
+          }
+          events.push(parsed);
+          void context.emit({
+            type: parsed.kind === 'error' ? 'error' : 'provider_event',
+            stepId: 'plan',
+            message: parsed.message,
+            data: parsed.payload
+          });
+        },
+        onStderrLine: (line) => {
+          void context.emit({ type: 'log', stepId: 'plan', message: line });
+        }
+      }
+    );
+
+    if (!result.ok) {
+      throw new ProviderRunError('Codex planning failed.', classifyCodexRecovery(result));
+    }
+
+    return normalizeCodexPlan(events, result.stdout);
+  }
+}
 
 export class CodexExecutorProvider implements ExecutorProvider {
   readonly id = 'codex';
   readonly label = 'Codex executor';
 
   async check(settings: AppSettings): Promise<ProviderStatus> {
-    return checkCodex(settings, 'executor', this.id, this.label);
+    return new ProviderHealthService().checkCodex(settings, 'executor', this.label);
   }
 
   async execute(input: ExecutorInput, context: ProviderContext): Promise<CodexResult> {
@@ -40,6 +116,8 @@ export class CodexExecutorProvider implements ExecutorProvider {
       'Return final output as JSON matching the schema exactly.'
     ].join('\n');
     const events: ParsedCodexEvent[] = [];
+    const health = new ProviderHealthService();
+    const resolved = await health.resolveCommand(context.settings.codexBinaryPath);
 
     const args = [
       'exec',
@@ -55,9 +133,9 @@ export class CodexExecutorProvider implements ExecutorProvider {
     ];
 
     const result = await runStreamingCommand(
-      context.settings.codexBinaryPath,
+      resolved.command,
       args,
-      { cwd: context.workspacePath },
+      { cwd: context.workspacePath, env: resolved.env },
       {
         onStdoutLine: (line) => {
           const parsed = parseCodexNdjsonLine(line);
@@ -95,7 +173,7 @@ export class CodexReviewerProvider implements ReviewerProvider {
   readonly label = 'Codex reviewer';
 
   async check(settings: AppSettings): Promise<ProviderStatus> {
-    return checkCodex(settings, 'reviewer', this.id, this.label);
+    return new ProviderHealthService().checkCodex(settings, 'reviewer', this.label);
   }
 
   async review(input: ReviewerInput, context: ProviderContext): Promise<ReviewResult> {
@@ -113,9 +191,11 @@ export class CodexReviewerProvider implements ReviewerProvider {
       '',
       `Changed files:\n${input.changedFiles.join('\n') || 'none'}`
     ].join('\n');
+    const health = new ProviderHealthService();
+    const resolved = await health.resolveCommand(context.settings.codexBinaryPath);
 
     const result = await runStreamingCommand(
-      context.settings.codexBinaryPath,
+      resolved.command,
       [
         'exec',
         '--json',
@@ -127,7 +207,7 @@ export class CodexReviewerProvider implements ReviewerProvider {
         'read-only',
         prompt
       ],
-      { cwd: context.workspacePath },
+      { cwd: context.workspacePath, env: resolved.env },
       {
         onStdoutLine: (line) => {
           const parsed = parseCodexNdjsonLine(line);
@@ -156,40 +236,6 @@ export class CodexReviewerProvider implements ReviewerProvider {
   }
 }
 
-async function checkCodex(
-  settings: AppSettings,
-  kind: ProviderStatus['kind'],
-  id: string,
-  label: string
-): Promise<ProviderStatus> {
-  const version = await runCommand(settings.codexBinaryPath, ['--version']);
-  if (!version.ok) {
-    return {
-      id,
-      label,
-      kind,
-      installed: false,
-      authenticated: false,
-      available: false,
-      recoveryActions: ['Install the official Codex CLI and make sure `codex` is on PATH.']
-    };
-  }
-
-  const auth = await runCommand(settings.codexBinaryPath, ['login', 'status']);
-  return {
-    id,
-    label,
-    kind,
-    installed: true,
-    authenticated: auth.ok,
-    available: auth.ok,
-    version: firstLine(version.stdout || version.stderr),
-    recoveryActions: auth.ok
-      ? []
-      : ['Run `codex login` and confirm with `codex login status`.']
-  };
-}
-
 function classifyCodexRecovery(result: {
   stderr: string;
   stdout: string;
@@ -206,8 +252,4 @@ function classifyCodexRecovery(result: {
     return ['Check sandbox mode in Settings and confirm the workspace path is writable.'];
   }
   return ['Check Codex CLI installation, auth status, and the selected workspace permissions.'];
-}
-
-function firstLine(value: string): string | undefined {
-  return value.trim().split(/\r?\n/)[0] || undefined;
 }

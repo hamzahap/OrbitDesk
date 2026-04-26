@@ -5,6 +5,7 @@ import { ensureDemoData } from './services/demoData';
 import { OrchestratorService } from './services/orchestrator';
 import { PersistenceService } from './services/persistence';
 import { registerIpcHandlers } from './ipc';
+import { ProviderHealthService } from './services/providerHealth';
 
 let mainWindow: BrowserWindow | undefined;
 
@@ -12,7 +13,8 @@ async function createWindow(): Promise<void> {
   const persistence = new PersistenceService(app.getPath('userData'));
   await persistence.init();
   const demoWorkspacePath = await ensureDemoData(persistence);
-  const registry = new DefaultProviderRegistry();
+  const health = new ProviderHealthService();
+  const registry = new DefaultProviderRegistry(health);
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -37,6 +39,7 @@ async function createWindow(): Promise<void> {
     persistence,
     orchestrator,
     registry,
+    health,
     demoWorkspacePath
   });
 

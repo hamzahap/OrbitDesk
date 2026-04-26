@@ -2,11 +2,14 @@ import { appendFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   defaultSettings,
+  providerStatusSchema,
   runRecordSchema,
   settingsSchema,
   type AppSettings,
   type CodexResult,
   type PlannerOutput,
+  type ProviderCommandDiagnostic,
+  type ProviderStatus,
   type RunEvent,
   type RunRecord
 } from '../../shared/schemas';
@@ -15,14 +18,17 @@ import { readJsonFile, writeJsonFile } from '../utils/jsonFiles';
 export class PersistenceService {
   readonly rootPath: string;
   private readonly runsPath: string;
+  private readonly providerChecksPath: string;
 
   constructor(rootPath: string) {
     this.rootPath = rootPath;
     this.runsPath = join(rootPath, 'runs');
+    this.providerChecksPath = join(rootPath, 'provider-checks');
   }
 
   async init(): Promise<void> {
     await mkdir(this.runsPath, { recursive: true });
+    await mkdir(this.providerChecksPath, { recursive: true });
   }
 
   async getSettings(): Promise<AppSettings> {
@@ -72,6 +78,24 @@ export class PersistenceService {
 
   async saveResult(runId: string, result: CodexResult): Promise<void> {
     await writeJsonFile(join(this.runsPath, `${runId}-result.json`), result);
+  }
+
+  async saveProviderCheckLog(statuses: ProviderStatus[]): Promise<void> {
+    const checkedAt = new Date().toISOString();
+    const safeName = checkedAt.replace(/[:.]/gu, '-');
+    await writeJsonFile(join(this.providerChecksPath, `${safeName}.json`), {
+      checkedAt,
+      statuses: statuses.map((status) => providerStatusSchema.parse(status))
+    });
+  }
+
+  async saveProviderDoctorLog(result: ProviderCommandDiagnostic): Promise<void> {
+    const checkedAt = new Date().toISOString();
+    const safeName = checkedAt.replace(/[:.]/gu, '-');
+    await writeJsonFile(join(this.providerChecksPath, `${safeName}-claude-doctor.json`), {
+      checkedAt,
+      result
+    });
   }
 
   private runFile(id: string): string {
