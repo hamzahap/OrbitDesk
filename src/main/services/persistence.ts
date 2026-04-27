@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 import {
   defaultSettings,
   providerStatusSchema,
@@ -33,8 +34,8 @@ export class PersistenceService {
 
   async getSettings(): Promise<AppSettings> {
     const filePath = join(this.rootPath, 'settings.json');
-    const stored = await readJsonFile(filePath, settingsSchema.partial().passthrough());
-    return settingsSchema.parse({ ...defaultSettings(), ...(stored ?? {}) });
+    const stored = await readJsonFile(filePath, z.record(z.string(), z.unknown()));
+    return settingsSchema.parse(normalizeStoredSettings({ ...defaultSettings(), ...(stored ?? {}) }));
   }
 
   async saveSettings(settings: AppSettings): Promise<AppSettings> {
@@ -59,9 +60,13 @@ export class PersistenceService {
       if (!name.endsWith('.json') || /-(plan|result)\.json$/u.test(name)) {
         continue;
       }
-      const run = await readJsonFile(join(this.runsPath, name), runRecordSchema);
-      if (run) {
-        runs.push(run);
+      try {
+        const run = await readJsonFile(join(this.runsPath, name), runRecordSchema);
+        if (run) {
+          runs.push(run);
+        }
+      } catch {
+        continue;
       }
     }
     return runs.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -105,4 +110,31 @@ export class PersistenceService {
   private logFile(id: string): string {
     return join(this.runsPath, `${id}.log`);
   }
+}
+
+function normalizeStoredSettings(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...value,
+    plannerProvider: normalizeAgentProvider(value.plannerProvider),
+    assetProvider: normalizeAssetProvider(value.assetProvider),
+    executorProvider: normalizeAgentProvider(value.executorProvider),
+    reviewerProvider: normalizeAgentProvider(value.reviewerProvider),
+    sandboxMode:
+      value.sandboxMode === 'read-only' || value.sandboxMode === 'workspace-write'
+        ? value.sandboxMode
+        : 'workspace-write',
+    kimiEnabled: false
+  };
+}
+
+function normalizeAgentProvider(value: unknown): AppSettings['plannerProvider'] {
+  return value === 'codex' || value === 'claude' || value === 'gemini-api' || value === 'demo'
+    ? value
+    : 'demo';
+}
+
+function normalizeAssetProvider(value: unknown): AppSettings['assetProvider'] {
+  return value === 'gemini-api' || value === 'gemini-manual' || value === 'demo'
+    ? value
+    : 'gemini-manual';
 }

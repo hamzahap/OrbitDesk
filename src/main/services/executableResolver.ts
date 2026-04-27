@@ -1,4 +1,5 @@
-import { isAbsolute } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join } from 'node:path';
 import { runCommand, type CommandResult } from '../utils/process';
 
 export type CommandRunner = (
@@ -11,6 +12,8 @@ export type CommandRunner = (
 export interface ResolveExecutableResult {
   command: string;
   resolvedPath?: string;
+  spawnCommand?: string;
+  spawnArgsPrefix?: string[];
   resolvedPathSource: string;
   pathValue?: string;
   environmentSource: string;
@@ -44,9 +47,12 @@ export class ExecutableResolver {
     const pathValue = environment.env.PATH ?? environment.env.Path;
 
     if (hasPathSeparator(command) || isAbsolute(command)) {
+      const spawnTarget = await this.getWindowsSpawnTarget(command);
       return {
         command,
         resolvedPath: command,
+        spawnCommand: spawnTarget.command,
+        spawnArgsPrefix: spawnTarget.argsPrefix,
         resolvedPathSource: 'settings',
         pathValue,
         environmentSource: environment.source,
@@ -57,10 +63,13 @@ export class ExecutableResolver {
 
     if (this.platform === 'win32') {
       const lookup = await this.runner('where.exe', [command], { env: environment.env }, 10_000);
-      const resolvedPath = firstLine(lookup.stdout);
+      const resolvedPath = selectWindowsExecutable(lookup.stdout);
+      const spawnTarget = await this.getWindowsSpawnTarget(resolvedPath);
       return {
         command,
         resolvedPath,
+        spawnCommand: spawnTarget.command,
+        spawnArgsPrefix: spawnTarget.argsPrefix,
         resolvedPathSource: resolvedPath ? 'where.exe' : 'not-found',
         pathValue,
         environmentSource: environment.source,
@@ -81,6 +90,8 @@ export class ExecutableResolver {
     return {
       command,
       resolvedPath,
+      spawnCommand: resolvedPath,
+      spawnArgsPrefix: [],
       resolvedPathSource: resolvedPath ? 'command -v' : 'not-found',
       pathValue,
       environmentSource: environment.source,
@@ -132,6 +143,27 @@ export class ExecutableResolver {
       warnings: []
     };
   }
+
+  private async getWindowsSpawnTarget(
+    resolvedPath: string | undefined
+  ): Promise<{ command?: string; argsPrefix: string[] }> {
+    if (this.platform !== 'win32' || !resolvedPath) {
+      return { command: resolvedPath, argsPrefix: [] };
+    }
+
+    const extension = extname(resolvedPath).toLowerCase();
+    if (extension === '.cmd' || extension === '.bat') {
+      const nodeScriptPath = await npmShimNodeScriptPath(resolvedPath);
+      if (nodeScriptPath) {
+        return {
+          command: await existingPath(join(dirname(resolvedPath), 'node.exe')) ?? 'node',
+          argsPrefix: [nodeScriptPath]
+        };
+      }
+    }
+
+    return { command: resolvedPath, argsPrefix: [] };
+  }
 }
 
 export function parseNullEnv(raw: string): NodeJS.ProcessEnv {
@@ -159,6 +191,47 @@ function shellQuote(value: string): string {
 
 function firstLine(value: string): string | undefined {
   return value.trim().split(/\r?\n/u)[0] || undefined;
+}
+
+export function selectWindowsExecutable(whereOutput: string): string | undefined {
+  const candidates = whereOutput
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return (
+    candidates.find((candidate) => /\.cmd$/iu.test(candidate) && !isWindowsAppsPath(candidate)) ??
+    candidates.find((candidate) => /\.exe$/iu.test(candidate) && !isWindowsAppsPath(candidate)) ??
+    candidates.find((candidate) => /\.(cmd|exe|bat|com)$/iu.test(candidate)) ??
+    firstLine(whereOutput)
+  );
+}
+
+async function npmShimNodeScriptPath(cmdPath: string): Promise<string | undefined> {
+  try {
+    const raw = await readFile(cmdPath, 'utf8');
+    const match = raw.match(/"%dp0%\\([^"]+?\.js)"/iu);
+    if (!match) {
+      return undefined;
+    }
+    const scriptPath = join(dirname(cmdPath), match[1]);
+    return (await existingPath(scriptPath)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function existingPath(path: string): Promise<string | undefined> {
+  try {
+    await access(path);
+    return path;
+  } catch {
+    return undefined;
+  }
+}
+
+function isWindowsAppsPath(path: string): boolean {
+  return /[\\/]WindowsApps[\\/]/iu.test(path);
 }
 
 async function runCommandAdapter(

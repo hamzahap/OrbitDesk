@@ -117,7 +117,7 @@ export function App(): ReactElement {
           <div className="brand-icon" aria-hidden="true" />
           <div>
             <strong>Orbit Desk</strong>
-            <small>{settings.demoMode ? 'Demo pipeline' : 'Local providers'}</small>
+            <small>{settings.demoMode ? 'Demo pipeline' : 'Configurable routing'}</small>
           </div>
         </div>
         <nav>

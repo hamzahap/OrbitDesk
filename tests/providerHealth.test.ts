@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../src/shared/schemas';
 import type { AppSettings } from '../src/shared/schemas';
-import { ExecutableResolver } from '../src/main/services/executableResolver';
+import {
+  ExecutableResolver,
+  selectWindowsExecutable
+} from '../src/main/services/executableResolver';
 import type { CommandRunner } from '../src/main/services/executableResolver';
 import {
   claudeWarnings,
@@ -144,6 +147,18 @@ describe('provider health checks', () => {
     expect(warnings.join('\n')).toContain('ANTHROPIC_API_KEY');
     expect(warnings.join('\n')).toContain('Git Bash');
     expect(warnings.join('\n')).toContain('WindowsApps Claude Desktop');
+  });
+
+  it('prefers spawnable Windows npm shims over extensionless launcher files', () => {
+    expect(
+      selectWindowsExecutable(
+        [
+          String.raw`C:\Users\me\AppData\Roaming\npm\codex`,
+          String.raw`C:\Users\me\AppData\Roaming\npm\codex.cmd`,
+          String.raw`C:\Program Files\WindowsApps\OpenAI.Codex\codex.exe`
+        ].join('\r\n')
+      )
+    ).toBe(String.raw`C:\Users\me\AppData\Roaming\npm\codex.cmd`);
   });
 
   it('merges login-shell environment on macOS/Linux before resolving binaries', async () => {

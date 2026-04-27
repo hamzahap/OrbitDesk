@@ -52,7 +52,7 @@ export class ClaudePlannerProvider implements PlannerProvider {
 
     const result = await runCommand(
       resolved.command,
-      ['-p', prompt, '--json-schema', schemaPath],
+      [...resolved.argsPrefix, '-p', prompt, '--json-schema', schemaPath],
       { cwd: input.workspacePath, env: resolved.env },
       120_000
     );
@@ -92,7 +92,7 @@ export class ClaudeExecutorProvider implements ExecutorProvider {
 
     const result = await runCommand(
       resolved.command,
-      ['-p', prompt, '--json-schema', schemaPath],
+      [...resolved.argsPrefix, '-p', prompt, '--json-schema', schemaPath],
       { cwd: context.workspacePath, env: resolved.env },
       120_000
     );
@@ -132,7 +132,7 @@ export class ClaudeReviewerProvider implements ReviewerProvider {
 
     const result = await runCommand(
       resolved.command,
-      ['-p', prompt, '--json-schema', schemaPath],
+      [...resolved.argsPrefix, '-p', prompt, '--json-schema', schemaPath],
       { cwd: context.workspacePath, env: resolved.env },
       120_000
     );

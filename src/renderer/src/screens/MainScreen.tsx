@@ -110,6 +110,13 @@ export function MainScreen({
   };
 
   const canStart = Boolean(workspacePath && task.trim()) && !isStarting;
+  const pipelineModeLabel = settings.demoMode
+    ? 'Demo mode'
+    : [settings.plannerProvider, settings.executorProvider, settings.reviewerProvider].every(
+          (provider) => provider === 'demo'
+        )
+      ? 'Demo routed'
+      : 'Custom routing';
 
   return (
     <div className="main-grid">
@@ -120,8 +127,8 @@ export function MainScreen({
             <h1>Run a local orchestration task</h1>
           </div>
           <StatusPill
-            label={settings.demoMode ? 'Demo mode' : 'Real providers'}
-            tone={settings.demoMode ? 'warn' : 'good'}
+            label={pipelineModeLabel}
+            tone={settings.demoMode || pipelineModeLabel === 'Demo routed' ? 'warn' : 'good'}
           />
         </div>
 

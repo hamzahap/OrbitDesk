@@ -40,7 +40,7 @@ export class ProviderHealthService {
     label = 'Codex executor'
   ): Promise<ProviderStatus> {
     const resolved = await this.resolver.resolve(settings.codexBinaryPath);
-    const command = resolved.resolvedPath ?? settings.codexBinaryPath;
+    const command = spawnTarget(resolved, settings.codexBinaryPath);
     const version = await this.runDiagnostic(command, ['--version'], resolved.env, settings);
     const installed = version.exitCode === 0;
     const auth = installed
@@ -61,7 +61,7 @@ export class ProviderHealthService {
       installed,
       authenticated,
       available: installed && authenticated,
-      version: firstLine(version.stdout || version.stderr),
+      version: installed ? firstLine(version.stdout || version.stderr) : undefined,
       mode: 'cli',
       diagnostics: this.diagnostics(resolved, version, auth, hint, settings),
       recoveryActions: hint ? [hint] : []
@@ -74,7 +74,7 @@ export class ProviderHealthService {
     label = 'Claude planner'
   ): Promise<ProviderStatus> {
     const resolved = await this.resolver.resolve(settings.claudeBinaryPath);
-    const command = resolved.resolvedPath ?? settings.claudeBinaryPath;
+    const command = spawnTarget(resolved, settings.claudeBinaryPath);
     const version = await this.runDiagnostic(command, ['--version'], resolved.env, settings);
     const installed = version.exitCode === 0;
     const auth = installed
@@ -93,7 +93,7 @@ export class ProviderHealthService {
       installed,
       authenticated,
       available: installed && authenticated,
-      version: firstLine(version.stdout || version.stderr),
+      version: installed ? firstLine(version.stdout || version.stderr) : undefined,
       mode: 'cli',
       diagnostics: this.diagnostics(resolved, version, auth, hint, settings, warnings),
       recoveryActions: hint ? [hint, ...warnings] : warnings
@@ -159,16 +159,22 @@ export class ProviderHealthService {
 
   async runClaudeDoctor(settings: AppSettings): Promise<ProviderCommandDiagnostic> {
     const resolved = await this.resolver.resolve(settings.claudeBinaryPath);
-    const command = resolved.resolvedPath ?? settings.claudeBinaryPath;
+    const command = spawnTarget(resolved, settings.claudeBinaryPath);
     return this.runDiagnostic(command, ['doctor'], resolved.env, settings, 60_000);
   }
 
   async resolveCommand(
     command: string
-  ): Promise<{ command: string; env: NodeJS.ProcessEnv; resolved: ResolveExecutableResult }> {
+  ): Promise<{
+    command: string;
+    argsPrefix: string[];
+    env: NodeJS.ProcessEnv;
+    resolved: ResolveExecutableResult;
+  }> {
     const resolved = await this.resolver.resolve(command);
     return {
-      command: resolved.resolvedPath ?? command,
+      command: resolved.spawnCommand ?? resolved.resolvedPath ?? command,
+      argsPrefix: resolved.spawnArgsPrefix ?? [],
       env: resolved.env,
       resolved
     };
@@ -184,14 +190,15 @@ export class ProviderHealthService {
   }
 
   private async runDiagnostic(
-    command: string,
+    target: { command: string; argsPrefix: string[] },
     args: string[],
     env: NodeJS.ProcessEnv,
     settings: AppSettings,
     timeoutMs = 15_000
   ): Promise<ProviderCommandDiagnostic> {
-    const result = await this.runner(command, args, { env }, timeoutMs);
-    return commandDiagnostic(command, args, result, settings);
+    const fullArgs = [...target.argsPrefix, ...args];
+    const result = await this.runner(target.command, fullArgs, { env }, timeoutMs);
+    return commandDiagnostic(target.command, fullArgs, result, settings);
   }
 
   private diagnostics(
@@ -214,6 +221,16 @@ export class ProviderHealthService {
       hint
     };
   }
+}
+
+function spawnTarget(
+  resolved: ResolveExecutableResult,
+  fallbackCommand: string
+): { command: string; argsPrefix: string[] } {
+  return {
+    command: resolved.spawnCommand ?? resolved.resolvedPath ?? fallbackCommand,
+    argsPrefix: resolved.spawnArgsPrefix ?? []
+  };
 }
 
 export function commandDiagnostic(

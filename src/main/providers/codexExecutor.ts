@@ -58,6 +58,7 @@ export class CodexPlannerProvider implements PlannerProvider {
     const result = await runStreamingCommand(
       resolved.command,
       [
+        ...resolved.argsPrefix,
         'exec',
         '--json',
         '--output-schema',
@@ -120,6 +121,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
     const resolved = await health.resolveCommand(context.settings.codexBinaryPath);
 
     const args = [
+      ...resolved.argsPrefix,
       'exec',
       '--json',
       '--output-schema',
@@ -197,6 +199,7 @@ export class CodexReviewerProvider implements ReviewerProvider {
     const result = await runStreamingCommand(
       resolved.command,
       [
+        ...resolved.argsPrefix,
         'exec',
         '--json',
         '--output-schema',

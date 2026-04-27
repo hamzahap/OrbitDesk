@@ -32,10 +32,15 @@ export function SettingsScreen({
   onProvidersChanged
 }: SettingsScreenProps): ReactElement {
   const [draft, setDraft] = useState(settings);
+  const [geminiApiKeyDraft, setGeminiApiKeyDraft] = useState('');
   const [saved, setSaved] = useState(false);
 
   const save = async (): Promise<void> => {
-    const next = await api.saveSettings(draft);
+    const next = await api.saveSettings({
+      ...draft,
+      geminiApiKey: geminiApiKeyDraft.trim() || undefined
+    });
+    setGeminiApiKeyDraft('');
     onSettingsSaved(next);
     setSaved(true);
   };
@@ -143,6 +148,21 @@ export function SettingsScreen({
               value={draft.claudeBinaryPath}
               onChange={(event) => setDraft({ ...draft, claudeBinaryPath: event.target.value })}
             />
+          </label>
+
+          <label className="field">
+            <span>Gemini API key</span>
+            <input
+              type="password"
+              value={geminiApiKeyDraft}
+              onChange={(event) => setGeminiApiKeyDraft(event.target.value)}
+              placeholder="Leave blank to keep the saved key or use environment variables"
+              autoComplete="off"
+            />
+            <small>
+              Saved in app-data and used only by the Electron main process. The renderer never receives
+              the existing key.
+            </small>
           </label>
 
           <label className="field">
